@@ -1,0 +1,1 @@
+# miniloto-predictor
