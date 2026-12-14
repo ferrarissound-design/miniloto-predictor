@@ -7,7 +7,7 @@ const section = (start,end) => html.slice(html.indexOf(start),html.indexOf(end))
 const load = new Function(
   section('const STRATS=', 'const st=') +
   section('const mulberry=', 'function renderTop()') +
-  section('function evaluate(', 'function clearTest()') +
+  section('function evaluate(', 'let testTimer;') +
   'return {STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}'
 );
 const {STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}=load();
@@ -57,7 +57,7 @@ test('検証は対象回より前の履歴だけを使い、同じ条件なら�
   assert.deepEqual(result,evaluate(hist,20,3));
   const checks=[];
   const verify=new Function('stats','sumRange','STRATS','mulberry','tickets','sum',
-    section('function evaluate(', 'function clearTest()')+'return evaluate');
+    section('function evaluate(', 'let testTimer;')+'return evaluate');
   const observe=fn=>(past,...args)=>{
     const t=1+Math.floor(checks.length/2);
     assert.deepEqual(past,hist.slice(0,t));
@@ -68,4 +68,30 @@ test('検証は対象回より前の履歴だけを使い、同じ条件なら�
   assert.deepEqual(run(hist,20,3),result);
   assert.equal(checks.length,200);
   assert.equal(result.n,100);
+});
+
+const {grade,analyze}=new Function(section('function grade(', 'function renderAnalysis()')+
+  'return {grade,analyze}')();
+test('結果待ち、全等級、ボーナスを除いた一致数を判定',()=>{
+  const result={n:[1,2,3,4,5],b:6};
+  assert.equal(grade([1,2,3,4,5],undefined),'結果待ち');
+  assert.equal(grade([1,2,3,4,5],result),'1等');
+  assert.equal(grade([1,2,3,4,6],result),'2等（ボーナス）');
+  assert.equal(grade([1,2,3,4,7],result),'3等');
+  assert.equal(grade([1,2,3,6,7],result),'4等');
+  assert.equal(grade([1,2,6,7,8],result),'2個一致');
+});
+
+test('間隔は回号の差、ペアは本数字のみで集計する',()=>{
+  const hist=[
+    {r:5,n:[1,2,3,4,5],b:31},
+    {r:6,n:[1,2,3,4,6],b:31},
+    {r:7,n:[2,3,4,5,6],b:1},
+    {r:8,n:[1,2,3,4,6],b:31}
+  ];
+  const {gaps,pairs}=analyze(hist,1);
+  assert.deepEqual(gaps,[1,2]);
+  assert.deepEqual(pairs,[{u:2,n:3},{u:3,n:3},{u:4,n:3},{u:6,n:2},{u:5,n:1}]);
+  assert.deepEqual(analyze(hist,31),{rounds:[],gaps:[],pairs:[]});
+  assert.deepEqual(analyze(hist.slice(-2),1).gaps,[]);
 });
