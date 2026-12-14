@@ -19,10 +19,12 @@ AFTER_DEADLINE = "2026-12-09T21:00:00+09:00"
 class FetchLatestTest(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
-        shutil.copy(ROOT / "data" / "draws.json", self.dir / "draws.json")
-        shutil.copy(ROOT / "data" / "meta.json", self.dir / "meta.json")
-        draws = json.loads((self.dir / "draws.json").read_text())
-        self.assertEqual(draws[-1]["r"], 1415, "テストは data/draws.json の最新が第1415回の前提")
+        # CSVの収録範囲に合わせ、週次更新後も同じ履歴で検証する。
+        draws = json.loads((ROOT / "data" / "draws.json").read_text())
+        history = [x for x in draws if x["r"] <= 1415]
+        self.assertEqual(history[-1]["r"], 1415)
+        (self.dir / "draws.json").write_text(json.dumps(history))
+        (self.dir / "meta.json").write_text(json.dumps({"latest": 1415}))
 
     def tearDown(self):
         shutil.rmtree(self.dir)

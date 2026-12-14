@@ -3,7 +3,7 @@
 過去の当せん番号の出目で遊ぶミニロト予想マシン。スマホのホーム画面に追加して使える PWA。
 当せん番号は毎週水曜の朝に GitHub Actions が取得して `data/draws.json` を更新し、サイトを再デプロイする。
 
-> ミニロトの抽せんは毎回独立したランダム。このマシンは過去の出目で遊ぶためのもので、当せん確率は上がらない。
+> ミニロトの抽せんは毎回独立したランダム。過去の出目を使っても1口の当せん確率は変わらない。複数口では数字の重複を抑え、少なくとも1口が4等以上になる確率を高める。固定・除外の条件によっては数字が重なる。
 
 ## 構成
 
@@ -19,7 +19,7 @@
 | `scripts/convert_raw.py` | claude.ai 版の `RAW` → `data/draws.json` の変換（移行時に一度だけ使用） |
 | `scripts/build_index.py` | claude.ai 版 HTML → `index.html` の変換（移行時に一度だけ使用） |
 | `src/miniloto-original.html` | 移行元の claude.ai 版（比較用に保存） |
-| `tests/` | `fetch_latest.py` のテスト（`python -m unittest discover -s tests`） |
+| `tests/` | データ取得（`python -m unittest discover -s tests`）と予想・全組合せ検算（`node --test tests/predictor.test.js`） |
 | `.github/workflows/update-and-deploy.yml` | 取得 → コミット → Pages デプロイ |
 
 ### ページを更新したとき

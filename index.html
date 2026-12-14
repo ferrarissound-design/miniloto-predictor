@@ -79,6 +79,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--yel);outline-offset
      <label for="cnt" style="margin:0">口数</label>
      <select id="cnt" style="min-height:44px;border-radius:10px;padding:0 10px"><option>1</option><option>3</option><option>5</option></select>
     </div>
+    <p class="desc">複数口では固定以外の数字をなるべく分散。各口の当せん確率は同じですが、口同士で数字が重ならないと、どれかが4等以上になる確率が最大になります。</p>
     <button class="go" id="go">抽せんする</button>
     <div class="small"><button class="ghost" id="copy">番号をコピー</button><span id="copied"></span></div>
    </div>
@@ -125,7 +126,7 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--yel);outline-offset
 <section class="band bt">
  <div class="wrap">
   <h2>この予想法、過去でやってたら当たった？</h2>
-  <p class="lede">直近100回それぞれについて「その回より前のデータだけ」で5口ずつ予想して、実際の当せん番号と照らし合わせる。縦線は完全ランダムでも出る理論値（平均0.81個一致、4等以上 約1.99%）。</p>
+  <p class="lede">直近最大100回を、その回より前のデータだけで検証。上で選んだ口数と集計期間を使い、固定・除外は適用しません。棒は1口の平均一致数、縦線はその理論値。右端はどれか1口が4等以上になった回の割合です。</p>
   <button class="run" id="run">検証する（数秒かかる）</button>
   <div class="rows" id="bt"></div>
   <p class="verdict" id="verdict"></p>
@@ -218,7 +219,7 @@ textarea{width:100%;min-height:96px;font:16px/1.5 inherit;border:1.5px solid var
   </form>
   <footer>
    <p>内蔵データ：第1回（1999年4月13日）〜第1415回。第1375回までは2つの公開データで完全一致、それ以降は1ソースのみ。現在の最新：第<span id="lastR"></span>回。正式な当せん番号は宝くじ公式サイト・みずほ銀行で確認してね。</p>
-   <p>ミニロトの抽せんは毎回独立したランダム。このマシンは過去の出目で遊ぶためのもので、当せん確率は上がらない。</p>
+   <p>ミニロトの抽せんは毎回独立したランダム。過去の出目を使っても、1口あたりの当せん確率は変わりません。</p>
   </footer>
  </div>
 </section>
@@ -241,7 +242,7 @@ const STRATS=[
  {id:'hot',name:'ホット狙い',d:'選んだ期間でよく出ている数字に乗っかる。「流れは続く」派。'},
  {id:'cold',name:'コールド狙い',d:'長く出ていない数字ほど重くする。「そろそろ来るはず」派。'},
  {id:'pull',name:'引っ張り',d:'前回の数字と、その隣の数字を重く見る。前回の数字がもう一度出る「引っ張り」狙い。'},
- {id:'rand',name:'完全ランダム',d:'比較用。31個から5個を均等に引くだけ。実はこれが本来の確率そのもの。'}];
+ {id:'rand',name:'完全ランダム',d:'候補の数字を同じ重みで抽せん。'}];
 const st={strat:'bal',win:100,lines:3,pin:new Set(),ban:new Set(),view:'f',cur:[]};
 try{const s=JSON.parse(localStorage.getItem('ml-state')||'null');if(s){st.strat=STRATS.some(x=>x.id===s.strat)?s.strat:'bal';st.win=+s.win||0;st.lines=+s.lines||3;st.pin=new Set(s.pin||[]);st.ban=new Set(s.ban||[])}}catch(e){}
 const save=()=>{try{localStorage.setItem('ml-state',JSON.stringify({strat:st.strat,win:st.win,lines:st.lines,pin:[...st.pin],ban:[...st.ban]}))}catch(e){}};
@@ -269,19 +270,47 @@ function weights(s,id){
  return w;
 }
 let SR=[0,0];
-function sumRange(){const s=draws.map(x=>sum(x.n)).sort((a,b)=>a-b);SR=[s[Math.floor(s.length*.15)],s[Math.floor(s.length*.85)]]}
+function sumRange(hist){const s=hist.map(x=>sum(x.n)).sort((a,b)=>a-b);return [s[Math.floor(s.length*.15)],s[Math.floor(s.length*.85)]]}
 const shape=p=>{const odd=p.filter(v=>v%2).length;let c=0;for(let i=1;i<5;i++)if(p[i]-p[i-1]===1)c++;return{s:sum(p),odd,c}};
-const ok=p=>{const k=shape(p);return k.s>=SR[0]&&k.s<=SR[1]&&k.odd>=1&&k.odd<=4&&k.c<=1};
-function gen(s,id,rng,pin,ban){
+const ok=(p,range)=>{const k=shape(p);return k.s>=range[0]&&k.s<=range[1]&&k.odd>=1&&k.odd<=4&&k.c<=1};
+function gen(s,id,rng,pin,ban,range){
  const w=weights(s,id);let last=null;
  for(let t=0;t<300;t++){
   const pick=[...pin].slice(0,4),pool=[];
   for(let v=1;v<=31;v++)if(!pick.includes(v)&&!ban.has(v))pool.push(v);
   while(pick.length<5&&pool.length){let tot=0;for(const v of pool)tot+=w[v];let r=rng()*tot,i=0;for(;i<pool.length-1;i++){r-=w[pool[i]];if(r<=0)break}pick.push(pool.splice(i,1)[0])}
   pick.sort((a,b)=>a-b);last=pick;
-  if(id!=='bal'||ok(pick))return pick;
+  if(id!=='bal'||ok(pick,range))return pick;
  }
  return last;
+}
+
+// 重複した場合は、既存の口から1個だけ入れ替えて未使用の組を探す。
+// 全ての組は1個ずつ交換して行き来できるので、見つからなければ全組を使用済み。
+function nextCombination(lines,pin,ban,seen){
+ for(const line of lines)for(const old of line){
+  if(pin.has(old))continue;
+  for(let v=1;v<=31;v++){
+   if(ban.has(v)||line.includes(v))continue;
+   const p=line.map(x=>x===old?v:x).sort((a,b)=>a-b);
+   if(!seen.has(p.join()))return p;
+  }
+ }
+}
+function tickets(s,id,rng,pin,ban,count,range){
+ const lines=[],seen=new Set(),used=new Set(ban);
+ if(31-ban.size<5)return lines;
+ while(lines.length<count){
+  // 固定数字は毎口に残す。候補不足のときだけ既出の数字を許す。
+  const blocked=31-used.size>=5?used:ban;
+  let p=gen(s,id,rng,pin,blocked,range);
+  if(seen.has(p.join()))p=nextCombination(lines,pin,ban,seen);
+  if(!p)break;
+  lines.push(p);
+  seen.add(p.join());
+  for(const v of p)if(!pin.has(v))used.add(v);
+ }
+ return lines;
 }
 
 function renderTop(){
@@ -296,8 +325,12 @@ function renderTop(){
 }
 function draw(){
  const s=stats(draws,st.win),rng=Math.random;
- st.cur=Array.from({length:st.lines},()=>gen(s,st.strat,rng,st.pin,st.ban));
+ st.cur=tickets(s,st.strat,rng,st.pin,st.ban,st.lines,SR);
+ $('copy').disabled=!st.cur.length;
+ $('copied').textContent='';
  $('lines').innerHTML=st.cur.map(p=>{const k=shape(p);return`<div class="line">${p.map((v,i)=>`<span class="ball" style="animation-delay:${i*.08}s">${v}</span>`).join('')}<div class="tags"><span>合計 ${k.s}</span><span>奇数${k.odd}・偶数${5-k.odd}</span><span>${k.c?'連番あり':'連番なし'}</span></div></div>`}).join('');
+ if(st.cur.length<st.lines)$('lines').insertAdjacentHTML('beforeend',st.cur.length?
+  `この条件で作れるのは${st.cur.length}口まで。固定・除外を減らしてね。`:'除外を減らして、候補を5個以上にしてね。');
  const pl=[...st.pin].sort((a,b)=>a-b),bl=[...st.ban].sort((a,b)=>a-b);
  $('pinLbl').textContent=(pl.length?`固定 ${pl.join('・')}`:'')+(bl.length?`　除外 ${bl.join('・')}`:'');
  drawSum();
@@ -373,22 +406,34 @@ function parsePaste(t){
  return out;
 }
 
-function backtest(){
- const N=100,per=5,P=[0,0];
- const out=STRATS.map(s=>{
-  const rng=mulberry(20261205);let tot=0,win4=0,g={1:0,2:0,3:0,4:0};
-  for(let t=draws.length-N;t<draws.length;t++){
-   const S=stats(draws.slice(0,t),st.win),tg=draws[t];
-   for(let k=0;k<per;k++){const p=gen(S,s.id,rng,new Set(),new Set()),m=p.filter(v=>tg.n.includes(v)).length;tot+=m;
-    if(m>=3)win4++;if(m===5)g[1]++;else if(m===4&&p.includes(tg.b))g[2]++;else if(m===4)g[3]++;else if(m===3)g[4]++}
+function evaluate(hist,win,per){
+ const start=Math.max(1,hist.length-100),n=hist.length-start;
+ const out=STRATS.map(s=>({s,rng:mulberry(20261205),total:0,hits:0}));
+ const empty=new Set();
+ for(let t=start;t<hist.length;t++){
+  const past=hist.slice(0,t),S=stats(past,win),range=sumRange(past);
+  for(const o of out){
+   const lines=tickets(S,o.s.id,o.rng,empty,empty,per,range);
+   const matches=lines.map(p=>p.filter(v=>hist[t].n.includes(v)).length);
+   o.total+=sum(matches);
+   if(matches.some(m=>m>=3))o.hits++;
   }
-  return{s,avg:tot/(N*per),rate:win4/(N*per)*100,g};
- });
- const TH=25/31,TR=(10*325+130+1)/169911*100,scale=1.2;
+ }
+ return {n,out:out.map(({s,total,hits})=>({s,avg:total/(n*per),rate:hits/n*100}))};
+}
+function clearTest(){
+ $('bt').innerHTML='';
+ $('verdict').textContent='';
+}
+function backtest(){
+ if(draws.length<2){$('verdict').textContent='検証には2回以上の結果が必要です。';return}
+ const per=st.lines,{n,out}=evaluate(draws,st.win,per);
+ // 重ならない2口が同時に3個以上一致するには本数字が6個必要。よって確率を加算できる。
+ const TH=25/31,single=(10*325+130+1)/169911,TR=per*single*100,scale=1.2;
  $('bt').innerHTML=out.map(o=>`<div class="row"><span>${o.s.name}</span><span class="track"><span class="fill" style="width:${Math.min(o.avg/scale,1)*100}%"></span><span class="ref" style="left:${TH/scale*100}%"></span></span><span class="num">${o.avg.toFixed(2)}個</span><span class="num" title="4等以上">${o.rate.toFixed(1)}%</span></div>`).join('')
   +`<div class="row" style="color:var(--mut);font-size:13px"><span>理論値</span><span></span><span class="num">${TH.toFixed(2)}個</span><span class="num">${TR.toFixed(2)}%</span></div>`;
- const best=out.slice().sort((a,b)=>b.avg-a.avg)[0],diff=best.avg-TH;
- $('verdict').textContent=Math.abs(diff)<.08?`トップは${best.s.name}の平均${best.avg.toFixed(2)}個。でも理論値0.81個との差は誤差レベル。つまり、どの予想法も「ほぼランダムと同じ」だった。`:`${best.s.name}が平均${best.avg.toFixed(2)}個で頭ひとつ抜けた…けど500口ぶんの結果なので、偶然の波の可能性が高い。期間を変えて検証し直すと順位が入れ替わるはず。`;
+ const comparison=per===1?'':`、${per}口を分散すると${TR.toFixed(2)}%（毎口独立にランダムに選ぶと${((1-(1-single)**per)*100).toFixed(2)}%）`;
+ $('verdict').textContent=`過去${n}回・各${per}口で検証。4等以上の理論値は1口で${(single*100).toFixed(2)}%${comparison}。過去の順位は次回の当たりやすさを示しません。`;
 }
 
 document.addEventListener('click',e=>{
@@ -401,8 +446,8 @@ document.addEventListener('click',e=>{
  const ok2=e.target.closest('#pvAdd');if(ok2){const list=pending.filter(x=>{const h=draws.find(y=>y.r===x.r);return!(h&&h.n.join()===x.n.join()&&h.b===x.b)});pending=[];$('pv').innerHTML='';$('paste').value='';if(!list.length){$('pmsg').textContent='全部登録済みだったので、追加するものはなかった。';return}addDraws(list).then(m=>{$('pmsg').textContent=m});}
 });
 $('go').addEventListener('click',draw);
-$('win').addEventListener('change',e=>{st.win=+e.target.value;save();renderGrid();draw()});
-$('cnt').addEventListener('change',e=>{st.lines=+e.target.value;save();draw()});
+$('win').addEventListener('change',e=>{st.win=+e.target.value;clearTest();save();renderGrid();draw()});
+$('cnt').addEventListener('change',e=>{st.lines=+e.target.value;clearTest();save();draw()});
 $('vF').addEventListener('click',()=>{st.view='f';$('vF').setAttribute('aria-pressed','true');$('vG').setAttribute('aria-pressed','false');renderGrid()});
 $('vG').addEventListener('click',()=>{st.view='g';$('vG').setAttribute('aria-pressed','true');$('vF').setAttribute('aria-pressed','false');renderGrid()});
 $('clr').addEventListener('click',()=>{st.pin.clear();st.ban.clear();save();renderGrid();draw()});
@@ -424,7 +469,7 @@ $('parse').addEventListener('click',()=>{
  $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r),same=h&&h.n.join()===x.n.join()&&h.b===x.b;return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${x.n.map(v=>ball(v)).join('')}${ball(x.b,1)} ${h?(same?'<span class="src">登録済み・同じ</span>':inBase(x.r)?'<span class="src">公式データあり→追加しない</span>':'<span class="src" style="background:var(--yel);color:#1d1014">登録済みと違う→上書き</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
 });
 
-function refreshAll(){if(dataState!=='ok')return;merge();sumRange();renderTop();renderGrid();renderOE();renderHist();draw()}
+function refreshAll(){if(dataState!=='ok')return;merge();SR=sumRange(draws);clearTest();renderTop();renderGrid();renderOE();renderHist();draw()}
 
 // ---- 手動データの書き出し・読み込み ----
 $('exp').addEventListener('click',async()=>{
