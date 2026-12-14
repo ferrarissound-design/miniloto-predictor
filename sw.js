@@ -3,7 +3,7 @@
 // - data/*.json: ネットワーク優先。失敗したらキャッシュ（x-sw-cache: 1 を付けて返す）
 // - Google Fonts: キャッシュ優先（オフラインでも同じ見た目にするため）
 // ページ本体を変えたら VERSION を上げる。古いキャッシュは activate で消える。
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `miniloto-shell-${VERSION}`;
 const DATA = `miniloto-data-${VERSION}`;
 const FONTS = `miniloto-fonts-${VERSION}`;
