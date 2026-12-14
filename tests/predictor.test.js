@@ -7,10 +7,10 @@ const section = (start,end) => html.slice(html.indexOf(start),html.indexOf(end))
 const load = new Function(
   section('const STRATS=', 'const st=') +
   section('const mulberry=', 'function renderTop()') +
-  section('function evaluate(', 'let testTimer;') +
-  'return {STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}'
+  section('function* evaluate(', 'let testTimer;') +
+  'return {weights,STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}'
 );
-const {STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}=load();
+const {weights,STRATS,mulberry,gen,tickets,stats,sumRange,evaluate}=load();
 const s=stats(draws,100),range=sumRange(draws),empty=new Set();
 const make=(id,count,pin=[],ban=[])=>tickets(s,id,mulberry(42),new Set(pin),new Set(ban),count,range);
 
@@ -53,11 +53,11 @@ test('本数字の全組合せについて4等以上の件数を検算',()=>{
 
 test('検証は対象回より前の履歴だけを使い、同じ条件なら再現できる',()=>{
   const hist=draws.slice(-101);
-  const result=evaluate(hist,20,3);
-  assert.deepEqual(result,evaluate(hist,20,3));
+  const result=finish(evaluate(hist,20,3));
+  assert.deepEqual(result,finish(evaluate(hist,20,3)));
   const checks=[];
   const verify=new Function('stats','sumRange','STRATS','mulberry','tickets','sum',
-    section('function evaluate(', 'let testTimer;')+'return evaluate');
+    section('function* evaluate(', 'let testTimer;')+'return evaluate');
   const observe=fn=>(past,...args)=>{
     const t=1+Math.floor(checks.length/2);
     assert.deepEqual(past,hist.slice(0,t));
@@ -65,7 +65,7 @@ test('検証は対象回より前の履歴だけを使い、同じ条件なら�
     return fn(past,...args);
   };
   const run=verify(observe(stats),observe(sumRange),STRATS,mulberry,tickets,a=>a.reduce((x,y)=>x+y,0));
-  assert.deepEqual(run(hist,20,3),result);
+  assert.deepEqual(finish(run(hist,20,3)),result);
   assert.equal(checks.length,200);
   assert.equal(result.n,100);
 });
@@ -94,4 +94,45 @@ test('間隔は回号の差、ペアは本数字のみで集計する',()=>{
   assert.deepEqual(pairs,[{u:2,n:3},{u:3,n:3},{u:4,n:3},{u:6,n:2},{u:5,n:1}]);
   assert.deepEqual(analyze(hist,31),{rounds:[],gaps:[],pairs:[]});
   assert.deepEqual(analyze(hist.slice(-2),1).gaps,[]);
+});
+
+function finish(steps){
+  let step;
+  do{step=steps.next()}while(!step.done);
+  return step.value;
+}
+
+test('総合予想は各方式の重みを正規化して均等に平均する',()=>{
+  const mix=weights(s,'mix');
+  const methods=['bal','hot','cold','pull'].map(id=>weights(s,id));
+  for(let i=1;i<=31;i++){
+    const expected=methods.reduce((a,w)=>a+w[i]/w.reduce((x,y)=>x+y,0)/4,0);
+    assert.ok(Math.abs(mix[i]-expected)<1e-12);
+  }
+});
+
+test('1,000回を25回単位で計算し、履歴が足りなければ利用可能な回だけ検証',()=>{
+  const steps=evaluate(draws,100,3,1000);
+  assert.deepEqual(steps.next().value,{progress:25,n:1000});
+  const {n,out}=finish(steps);
+  assert.equal(n,1000);
+  assert.equal(out.length,6);
+  assert.ok(out.every(x=>x.avg>=0&&x.avg<=5&&x.rate>=0&&x.rate<=100));
+  assert.equal(finish(evaluate(draws.slice(0,10),100,3,500)).n,9);
+});
+
+const {summarize,validRecord,ledgerKey,favKey}=new Function(
+  section('function summarize(', 'function readRows(')+
+  'return {summarize,validRecord,ledgerKey,favKey}')();
+
+test('収支は未確定と0円を区別し、購入金額の合計から回収率を出す',()=>{
+  assert.equal(summarize([{cost:200,paid:null}]).rate,null);
+  assert.deepEqual(summarize([{cost:200,paid:null},{cost:400,paid:0},{cost:600,paid:500}]),
+    {cost:1000,paid:500,pending:200,net:-500,rate:50});
+  for(const paid of [-1,0.5,'100',Infinity])assert.equal(validRecord(ledgerKey,{r:1,cost:200,paid}),false);
+});
+
+test('お気に入りの固定・除外条件を検証',()=>{
+  assert.ok(validRecord(favKey,{pin:[1,2],ban:[3]}));
+  for(const pin of [[],[1,1],[3],[32],[4,5,6,7,8]])assert.equal(validRecord(favKey,{pin,ban:[3]}),false);
 });

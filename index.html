@@ -96,6 +96,17 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--yel);outline-offset
 .ticket span{flex:none;width:30px;line-height:30px;border-radius:50%;background:var(--bg);text-align:center}
 .ticket .matched{background:var(--yel);color:#1d1014;font-weight:bold}
 .ticket b{margin-left:auto;text-align:right;font-size:14px}
+.controls{margin-bottom:14px}
+.controls input,.controls select,.tools button{min-height:44px;padding:6px 12px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px}
+.controls input{display:block;width:100%}
+#purchase label{flex:1 1 130px;font-size:14px}
+#purchase{align-items:end}
+.tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)}
+.tools span{flex:1 1 180px;overflow-wrap:anywhere}
+#totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:10px}
+#totals div{background:var(--card);border-radius:14px;padding:14px;color:var(--mut);font-size:14px}
+#totals strong{display:block;color:var(--ink);font-size:20px;overflow-wrap:anywhere}
+#ledger,#favorites{max-height:340px;overflow:auto}
 #journal button,#more,#focusNum{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card);color:var(--ink);margin-top:8px}
 #journal button{font-size:13px;color:var(--mut)}
 #analysis{margin-top:24px;border-top:1px solid var(--line);padding-top:16px}
@@ -122,11 +133,32 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--yel);outline-offset
 </section>
 <section class="band">
  <div class="wrap">
+  <h2>購入記録と収支</h2>
+  <p class="lede">実際に購入した金額を回ごとに合計して入力してください。予想を保存しても購入額には含まれません。記録はこの端末に保存します。</p>
+  <div id="totals"></div>
+  <p id="pendingInfo" class="note"></p>
+  <form class="controls small" id="purchase">
+   <label>回号<input id="round" type="number" inputmode="numeric" min="1" max="999999" required></label>
+   <label>購入額（円）<input id="spent" type="number" inputmode="numeric" min="1" max="999999999" required></label>
+   <label>当せん金（円）<input id="paid" type="number" inputmode="numeric" min="0" max="9999999999" placeholder="未確定は空欄"></label>
+   <button class="run">記録する</button>
+  </form>
+  <p id="ledgerMsg" role="status"></p>
+  <div id="ledger"></div>
+ </div>
+</section>
+<section class="band">
+ <div class="wrap">
   <h2>31個の出目マップ</h2>
   <p class="lede">色が濃いほど、選んだ期間でよく出ている（または長く出ていない）数字。タップすると「固定」→「除外」→元に戻る、の順で切り替わって、次の抽せんに反映されるよ。固定は4個まで。</p>
   <div class="seg" role="group" aria-label="表示の切り替え"><button id="vF" aria-pressed="true">出現回数</button><button id="vG" aria-pressed="false">ご無沙汰度</button></div>
   <div class="grid" id="grid"></div>
   <div class="legend"><span>少ない</span><span class="ramp" id="ramp"></span><span>多い</span><button class="seg" id="clr" style="margin:0 0 0 auto;min-height:44px;padding:0 14px;background:transparent;color:var(--ink)">固定・除外をリセット</button></div>
+  <h3>お気に入り数字</h3>
+  <p>出目マップで固定した数字（1〜4個）と除外条件をセットで保存。呼び出すと今の条件を置き換えます。</p>
+  <button class="run" id="saveFav">今の条件を保存</button>
+  <span id="favMsg" role="status"></span>
+  <div id="favorites"></div>
   <div class="two" id="analysis">
    <div>
     <h3><label for="focusNum">出現間隔を調べる数字</label> <select id="focusNum"></select></h3>
@@ -158,8 +190,12 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--yel);outline-offset
 <section class="band bt">
  <div class="wrap">
   <h2>この予想法、過去でやってたら当たった？</h2>
-  <p class="lede">直近最大100回を、その回より前のデータだけで自動検証。4等以上の割合が高い順に表示します。上で選んだ口数と集計期間を使い、固定・除外は適用しません。棒は1口の平均一致数、縦線はその理論値。右端はどれか1口が4等以上になった回の割合です。</p>
-  <button class="run" id="run">自動検証の準備中</button>
+  <p class="lede">選んだ検証期間の各回を、その回より前のデータだけで自動検証。4等以上の割合が高い順に表示します。上で選んだ口数と集計期間を使い、固定・除外は適用しません。棒は1口の平均一致数、縦線はその理論値。右端はどれか1口が4等以上になった回の割合です。</p>
+  <div class="small controls">
+   <label for="depth">検証期間</label>
+   <select id="depth"><option value="100">直近100回</option><option value="500">直近500回</option><option value="1000" selected>直近1,000回</option></select>
+   <button class="run" id="run">自動検証の準備中</button>
+  </div>
   <div class="rows" id="bt"></div>
   <p class="verdict" id="verdict"></p>
   <p class="note">数字一致は本数字5個のうち何個当たったか。4等＝3個一致、3等＝4個一致、2等＝4個一致＋ボーナス、1等＝5個一致。集計期間は上の抽せん機の設定を使うよ。</p>
@@ -270,6 +306,7 @@ let draws=[];
 const merge=()=>{const m=new Map();base.forEach(x=>m.set(x.r,x));extra.forEach(x=>{if(!m.has(x.r))m.set(x.r,x)});draws=[...m.values()].sort((a,b)=>a.r-b.r)};
 const saveExtra=()=>{try{localStorage.setItem('ml-extra',JSON.stringify(extra))}catch(e){}};
 const STRATS=[
+ {id:'mix',name:'総合予想',d:'バランス・ホット・コールド・引っ張りの4方式で各数字の重みをそれぞれ割合に直し、均等に平均して抽せん。'},
  {id:'bal',name:'バランス型',d:'よく出る数字を軸に、ご無沙汰の数字も少し混ぜる。さらに合計・奇偶・連番を過去の「よくある形」に寄せて絞り込む。'},
  {id:'hot',name:'ホット狙い',d:'選んだ期間でよく出ている数字に乗っかる。「流れは続く」派。'},
  {id:'cold',name:'コールド狙い',d:'長く出ていない数字ほど重くする。「そろそろ来るはず」派。'},
@@ -291,6 +328,14 @@ function stats(hist,win){
  return{f,gap,n:h.length,last:hist[hist.length-1]};
 }
 function weights(s,id){
+ if(id==='mix'){
+  const mix=Array(32).fill(0);
+  for(const method of ['bal','hot','cold','pull']){
+   const w=weights(s,method),total=sum(w);
+   for(let v=1;v<=31;v++)mix[v]+=w[v]/total/4;
+  }
+  return mix;
+ }
  const w=[0],exp=s.n*5/31;
  for(let v=1;v<=31;v++){
   const hot=(s.f[v]+1)/(exp+1),cold=1+Math.min(s.gap[v],30)/6;let x=1;
@@ -440,8 +485,8 @@ function parsePaste(t){
  return out;
 }
 
-function evaluate(hist,win,per){
- const start=Math.max(1,hist.length-100),n=hist.length-start;
+function* evaluate(hist,win,per,depth=100){
+ const start=Math.max(1,hist.length-depth),n=hist.length-start;
  const out=STRATS.map(s=>({s,rng:mulberry(20261205),total:0,hits:0}));
  const empty=new Set();
  for(let t=start;t<hist.length;t++){
@@ -452,6 +497,7 @@ function evaluate(hist,win,per){
    o.total+=sum(matches);
    if(matches.some(m=>m>=3))o.hits++;
   }
+  if((t-start+1)%25===0)yield {progress:t-start+1,n};
  }
  return {n,out:out.map(({s,total,hits})=>({s,avg:total/(n*per),rate:hits/n*100}))};
 }
@@ -459,16 +505,28 @@ let testTimer;
 function scheduleTest(){
  clearTimeout(testTimer);
  $('run').textContent='自動検証中…';
- testTimer=setTimeout(()=>{
-  backtest();
-  $('run').textContent='再検証する';
- },100);
  $('bt').innerHTML='';
  $('verdict').textContent='';
+ if(draws.length<2){
+  $('verdict').textContent='検証には2回以上の結果が必要です。';
+  $('run').textContent='再検証する';
+  return;
+ }
+ const per=st.lines,steps=evaluate(draws,st.win,per,+$('depth').value);
+ function advance(){
+  const {done,value}=steps.next();
+  if(done){
+   showTest(value,per);
+   $('run').textContent='再検証する';
+   return;
+  }
+  $('run').textContent=`検証中 ${value.progress} / ${value.n}`;
+  testTimer=setTimeout(advance,0);
+ }
+ testTimer=setTimeout(advance,100);
 }
-function backtest(){
- if(draws.length<2){$('verdict').textContent='検証には2回以上の結果が必要です。';return}
- const per=st.lines,{n,out}=evaluate(draws,st.win,per);
+$('depth').onchange=scheduleTest;
+function showTest({n,out},per){
  // 重ならない2口が同時に3個以上一致するには本数字が6個必要。よって確率を加算できる。
  const TH=25/31,single=(10*325+130+1)/169911,TR=per*single*100,scale=1.2;
  out.sort((a,b)=>b.rate-a.rate||b.avg-a.avg);
@@ -511,7 +569,7 @@ $('parse').addEventListener('click',()=>{
  $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r),same=h&&h.n.join()===x.n.join()&&h.b===x.b;return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${x.n.map(v=>ball(v)).join('')}${ball(x.b,1)} ${h?(same?'<span class="src">登録済み・同じ</span>':inBase(x.r)?'<span class="src">公式データあり→追加しない</span>':'<span class="src" style="background:var(--yel);color:#1d1014">登録済みと違う→上書き</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
 });
 
-function refreshAll(){if(dataState!=='ok')return;merge();SR=sumRange(draws);scheduleTest();renderTop();renderGrid();renderOE();renderHist();renderAnalysis();renderJournal();draw()}
+function refreshAll(){if(dataState!=='ok')return;merge();SR=sumRange(draws);scheduleTest();renderTop();renderGrid();renderOE();renderHist();renderAnalysis();renderJournal();renderTools();draw()}
 
 // ---- 手動データの書き出し・読み込み ----
 $('exp').addEventListener('click',async()=>{
@@ -528,6 +586,133 @@ $('impBtn').addEventListener('click',()=>{
  const skip=list.filter(x=>inBase(x.r)).length;
  addDraws(list).then(()=>{$('imp').value='';$('imsg').textContent=`${list.length-skip}回分を読み込んだ。`+(skip?`（${skip}回分は公式データに入っているので使わない）`:'')});
 });
+
+// 未確定の購入は収支と回収率から除外する。0円は確定した外れ。
+function summarize(rows){
+ let cost=0,paid=0,pending=0;
+ for(const row of rows){
+  if(row.paid===null)pending+=row.cost;
+  else{cost+=row.cost;paid+=row.paid}
+ }
+ return {cost,paid,pending,net:paid-cost,rate:cost?paid/cost*100:null};
+}
+const ledgerKey='ml-ledger-v1',favKey='ml-favorites-v1';
+function validRecord(key,x){
+ if(!x)return false;
+ if(key===ledgerKey)return Number.isSafeInteger(x.r)&&x.r>0&&x.r<=999999&&
+  Number.isSafeInteger(x.cost)&&x.cost>0&&x.cost<=999999999&&
+  (x.paid===null||Number.isSafeInteger(x.paid)&&x.paid>=0&&x.paid<=9999999999);
+ if(!Array.isArray(x.pin)||!Array.isArray(x.ban))return false;
+ const all=x.pin.concat(x.ban);
+ return x.pin.length>=1&&x.pin.length<=4&&x.ban.length<=26&&new Set(all).size===all.length&&
+  all.every(v=>Number.isInteger(v)&&v>=1&&v<=31);
+}
+function readRows(key){
+ const rows=JSON.parse(localStorage.getItem(key)||'[]');
+ if(!Array.isArray(rows)||!rows.every(x=>validRecord(key,x)))throw Error('invalid data');
+ return rows;
+}
+function changeRows(key,edit){
+ const msg=$(key===ledgerKey?'ledgerMsg':'favMsg');
+ try{
+  const rows=readRows(key);
+  if(!edit(rows))return;
+  localStorage.setItem(key,JSON.stringify(rows));
+  msg.textContent='保存しました。';
+  renderTools();
+  return true;
+ }catch{msg.textContent='保存できませんでした。ブラウザの保存設定と空き容量を確認してください。'}
+}
+function toolRow(key,x,label,action,apply){
+ const row=document.createElement('div'),text=document.createElement('span');
+ const use=document.createElement('button'),remove=document.createElement('button');
+ row.className='tools';
+ text.textContent=label;
+ use.textContent=action;
+ use.onclick=apply;
+ remove.textContent='削除';
+ remove.onclick=()=>{
+  if(!confirm(label+' を削除しますか？'))return;
+  changeRows(key,rows=>{
+   const i=rows.findIndex(entry=>JSON.stringify(entry)===JSON.stringify(x));
+   if(i<0)return false;
+   rows.splice(i,1);
+   return true;
+  });
+ };
+ row.append(text,use,remove);
+ return row;
+}
+const yen=n=>n.toLocaleString('ja-JP')+'円';
+function renderTools(){
+ const round=$('round');
+ if(draws.length){
+  const next=String(draws.at(-1).r+1);
+  if(!round.value||(round.value===round.defaultValue&&!$('spent').value&&!$('paid').value))round.value=next;
+  round.defaultValue=next;
+ }
+ try{
+  const rows=readRows(ledgerKey).sort((a,b)=>b.r-a.r);
+  const {cost,paid,pending,net,rate}=summarize(rows);
+  const totals=[['確定分の購入額',yen(cost)],['当せん金',yen(paid)],['収支',yen(net)],['回収率',rate===null?'—':rate.toFixed(1)+'%']];
+  $('totals').innerHTML=totals.map(([name,value])=>`<div>${name}<strong>${value}</strong></div>`).join('');
+  $('pendingInfo').textContent=`未確定の購入額 ${yen(pending)} は集計対象外です。外れは当せん金に0を入力してください。`;
+  $('ledger').replaceChildren(...rows.map(x=>toolRow(ledgerKey,x,
+   `第${x.r}回　購入 ${yen(x.cost)} ／ ${x.paid===null?'未確定':'当せん '+yen(x.paid)}`,'編集',()=>{
+    $('round').value=x.r;
+    $('spent').value=x.cost;
+    $('paid').value=x.paid??'';
+    $('ledgerMsg').textContent='同じ回号で記録すると上書きします。';
+    $('spent').focus();
+   })));
+ }catch{
+  $('totals').textContent='購入記録を読み込めませんでした。';
+  $('ledger').replaceChildren();
+  $('pendingInfo').textContent='';
+ }
+ try{
+  $('favorites').replaceChildren(...readRows(favKey).map(x=>toolRow(favKey,x,
+   '固定 '+x.pin.join('・')+(x.ban.length?' ／ 除外 '+x.ban.join('・'):''),'呼び出す',()=>{
+    st.pin=new Set(x.pin);st.ban=new Set(x.ban);
+    save();renderGrid();draw();
+    $('favMsg').textContent='条件を反映しました。';
+    $('lines').scrollIntoView({block:'center'});
+   })));
+ }catch{$('favorites').textContent='お気に入りを読み込めませんでした。'}
+}
+$('purchase').onsubmit=e=>{
+ e.preventDefault();
+ const x={r:+$('round').value,cost:+$('spent').value,paid:$('paid').value===''?null:+$('paid').value};
+ if(!validRecord(ledgerKey,x))return;
+ if(changeRows(ledgerKey,rows=>{
+  const i=rows.findIndex(y=>y.r===x.r);
+  if(i<0)rows.push(x);
+  else{
+   if(!confirm(`第${x.r}回の購入記録を上書きしますか？`))return false;
+   rows[i]=x;
+  }
+  return true;
+ })){
+  $('purchase').reset();
+ }
+};
+$('saveFav').onclick=()=>{
+ const sorted=set=>[...set].sort((a,b)=>a-b);
+ const x={pin:sorted(st.pin),ban:sorted(st.ban)};
+ if(!validRecord(favKey,x)){
+  $('favMsg').textContent='1〜4個を固定し、候補を5個以上残してください。';
+  return;
+ }
+ changeRows(favKey,rows=>{
+  if(rows.some(y=>JSON.stringify(y)===JSON.stringify(x))){
+   $('favMsg').textContent='この条件は保存済みです。';
+   return false;
+  }
+  rows.unshift(x);
+  return true;
+ });
+};
+window.addEventListener('storage',e=>{if([ledgerKey,favKey].includes(e.key))renderTools()});
 
 const journalKey='ml-predictions-v1';
 function grade(line,result){
