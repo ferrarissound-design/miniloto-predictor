@@ -3,9 +3,9 @@
 // - data/*.json: ネットワーク優先。失敗したらキャッシュ（x-sw-cache: 1 を付けて返す）
 // - Google Fonts: キャッシュ優先（オフラインでも同じ見た目にするため）
 // ページ本体を変えたら VERSION を上げる。古いキャッシュは activate で消える。
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL = `miniloto-shell-${VERSION}`;
-const DATA = `miniloto-data-${VERSION}`;
+const DATA = 'miniloto-data'; // ページ更新後も最後に取得した結果を維持
 const FONTS = `miniloto-fonts-${VERSION}`;
 const SHELL_FILES = [
   './',
@@ -17,8 +17,34 @@ const SHELL_FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  // 初回のページ取得はまだ SW が制御していないため、ここでデータも準備する。
+  e.waitUntil(Promise.all([
+    caches.open(SHELL).then(c => c.addAll(SHELL_FILES)),
+    prepareData(),
+  ]).then(() => self.skipWaiting()));
 });
+
+async function prepareData() {
+  const cache = await caches.open(DATA);
+  for (const path of ['data/draws.json', 'data/meta.json']) {
+    if (await cache.match(path)) continue;
+    // 旧バージョンのキャッシュは activate 前に引き継ぐ。
+    const old = await caches.match(path);
+    if (old) {
+      await cache.put(path, old);
+      continue;
+    }
+    try {
+      const response = await fetch(path, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(path);
+      const json = await response.clone().json();
+      if (path === 'data/draws.json' && (!Array.isArray(json) || !json.length)) throw new Error(path);
+      await cache.put(path, response);
+    } catch (err) {
+      if (path === 'data/draws.json') throw err;
+    }
+  }
+}
 
 self.addEventListener('activate', e => {
   const keep = new Set([SHELL, DATA, FONTS]);
@@ -35,7 +61,9 @@ async function networkFirst(req) {
   key.search = '';
   try {
     const res = await fetch(req, { cache: 'no-cache' });
-    if (res.ok) await cache.put(key.href, res.clone());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    // 容量不足でも取得できたデータは使える。
+    await cache.put(key.href, res.clone()).catch(() => {});
     return res;
   } catch (err) {
     const hit = await cache.match(key.href);
