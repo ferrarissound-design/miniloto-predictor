@@ -136,3 +136,58 @@ test('お気に入りの固定・除外条件を検証',()=>{
   assert.ok(validRecord(favKey,{pin:[1,2],ban:[3]}));
   for(const pin of [[],[1,1],[3],[32],[4,5,6,7,8]])assert.equal(validRecord(favKey,{pin,ban:[3]}),false);
 });
+
+const {triples,groupNet,validateBackup,replaceData}=new Function(
+  'STRATS','validRecord','ledgerKey','favKey',
+  section('function triples(', 'function renderChart(')+
+  section('function validateJournal(', 'function record(')+
+  section('function validateBackup(', 'function snapshot(')+
+  'return {triples,groupNet,validateBackup,replaceData}'
+)(STRATS,validRecord,ledgerKey,favKey);
+
+test('本数字の3個組を順不同で数え、同数は数字順で表示する',()=>{
+  const hist=[{n:[31,4,3,2,1],b:6},{n:[31,2,1,6,7],b:3}];
+  const top=triples(hist);
+  assert.equal(top.length,10);
+  assert.deepEqual(top[0],{nums:[1,2,31],count:2});
+  assert.deepEqual(top[1],{nums:[1,2,3],count:1});
+  assert.equal(triples([hist[0]]).length,10);
+});
+
+test('抽せん日で月別・年別の収支を集計し、未確定と日付不明を区別する',()=>{
+  const hist=['20251223','20251230','20260106','20260203'].map((d,r)=>({r,d}));
+  const rows=[0,500,0,700,null,500].map((paid,r)=>({r,paid,cost:200}));
+  assert.deepEqual(groupNet(rows,hist,6),{points:[['202512',100],['202601',-200],['202602',500]],unknown:1});
+  assert.deepEqual(groupNet(rows,hist,4).points,[['2025',100],['2026',300]]);
+});
+
+test('復元前に3種類すべてのデータを検証し、回号の重複と不正値を拒否する',()=>{
+  const row={r:1,cost:600,paid:null};
+  const data={format:'miniloto-v1',journal:[{r:1,id:'mix',time:123,lines:[[1,2,3,4,5]]}],
+    ledger:[row],favorites:[{pin:[1],ban:[2]}]};
+  assert.deepEqual(validateBackup(data),[data.journal,data.ledger,data.favorites]);
+  for(const bad of [{format:''},{ledger:[row,row]},{favorites:[{pin:[1],ban:[1]}]},
+    {journal:[{...data.journal[0],lines:[[1,1,1,1,1]]}]}]){
+    assert.throws(()=>validateBackup({...data,...bad}));
+  }
+});
+
+test('プレビュー後の変更を保護し、復元途中の容量不足で元に戻す',()=>{
+  const map=new Map([['a','old']]);
+  const storage={getItem:k=>map.get(k)??null,removeItem:k=>map.delete(k),
+    setItem(k,v){if(k==='c')throw Error('quota');map.set(k,v)}};
+  const restore=before=>replaceData(storage,['a','b','c'],before,[[],[],[]]);
+  assert.throws(()=>restore([null,null,null]),/changed/);
+  assert.throws(()=>restore(['old',null,null]),/quota/);
+  assert.deepEqual([...map],[['a','old']]);
+});
+
+test('期間ごとに全方式の的中率を同じ検証から算出する',()=>{
+  const {windows}=finish(evaluate(draws,100,3,1000));
+  assert.deepEqual(windows.map(w=>w.n),[100,500,1000]);
+  for(const w of windows)assert.equal(w.out.length,6);
+  for(const [i,o] of windows[0].out.entries()){
+    const hits=windows.map(w=>Math.round(w.out[i].rate*w.n/100));
+    assert.ok(hits[0]<=hits[1]&&hits[1]<=hits[2]);
+  }
+});
