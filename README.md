@@ -54,9 +54,12 @@
 
 公開時はワークフローの実行IDと試行番号から公開ファイル名を作ります。GitHubの一覧に同名のファイルが1件だけあることを確認してからデプロイします。
 
+### 自動テスト
+`regression-tests` は `main` 宛てのプルリクエストを作成・更新したときと、`main` への通常のプッシュ時に実行されます。GitHub Actions から手動でも実行できます。結果はプルリクエストの「Checks」か「Actions」で確認できます。公開処理は独立して動作します。
+
 ### 不具合の再現テスト
 - `node --test tests/predictor.test.js` と `python -m unittest discover -s tests` で計算処理とデータ取得を検証します。
-- Python版PlaywrightとChromiumがある環境では `python tests/browser_regression.py -v` で、通信失敗・再試行、初回利用後のオフライン起動、手動データの保存失敗と日付訂正を検証できます。テスト専用の一時ブラウザを使います。
+- Python版PlaywrightとChromiumがある環境では `python tests/browser_regression.py -v` で、通信失敗・再試行、初回利用後のオフライン起動、手動データの保存失敗と日付訂正、スマホ幅での順位表示、バックアップの保存と復元を検証できます。テスト専用の一時ブラウザを使います。
 
 ## 当せん番号の取得元
 
