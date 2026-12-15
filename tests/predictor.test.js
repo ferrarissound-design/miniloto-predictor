@@ -191,3 +191,18 @@ test('期間ごとに全方式の的中率を同じ検証から算出する',()=
     assert.ok(hits[0]<=hits[1]&&hits[1]<=hits[2]);
   }
 });
+
+const {validDate,sameDraw}=new Function(section('function validDate(', 'const valid=x=>')+
+  'return {validDate,sameDraw}')();
+test('うるう年、月末、存在しない日付を判別する',()=>{
+  assert.ok(validDate('20240229'));
+  assert.ok(validDate('20261231'));
+  for(const d of ['20260229','20260231','20260431','20260001','20261200','20261301','2026/2/1']){
+    assert.equal(validDate(d),false);
+  }
+});
+test('手動結果の日付のみを変更したときも差分を検出する',()=>{
+  const x={r:1417,d:'20261215',n:[1,2,3,4,5],b:6};
+  assert.ok(sameDraw(x,{...x}));
+  assert.equal(sameDraw(x,{...x,d:'20261208'}),false);
+});

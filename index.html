@@ -342,6 +342,7 @@ textarea{width:100%;min-height:96px;font:16px/1.5 inherit;border:1.5px solid var
    </div>
   </div>
   <h2>最近の当せん番号</h2>
+  <p id="historyMsg" role="status"></p>
   <div class="scroll"><table class="hist"><thead><tr><th>回</th><th>抽せん日</th><th>本数字＋ボーナス</th><th>取り込み</th></tr></thead><tbody id="hist"></tbody></table></div>
   <form class="add" id="add">
    <label>回<input id="aR" type="number" inputmode="numeric" required style="width:5.5em"></label>
@@ -376,12 +377,27 @@ let base=[];
 let extra=[];try{extra=JSON.parse(localStorage.getItem('ml-extra')||'[]')}catch(e){}
 let meta=null,dataState='loading',fromCache=false;
 const BASE_LAST=1415;// 第1415回までは claude.ai 版からの移行データ。これより後は GitHub Actions が自動で追加した回
-const valid=x=>x&&Number.isInteger(x.r)&&x.r>0&&/^\d{8}$/.test(x.d)&&Array.isArray(x.n)&&x.n.length===5&&new Set(x.n).size===5&&x.n.every(v=>Number.isInteger(v)&&v>=1&&v<=31)&&Number.isInteger(x.b)&&x.b>=1&&x.b<=31&&!x.n.includes(x.b);
+function validDate(d){
+ if(!/^\d{8}$/.test(d))return false;
+ const y=+d.slice(0,4),m=+d.slice(4,6),day=+d.slice(6);
+ const date=new Date(Date.UTC(y,m-1,day));
+ return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===day;
+}
+const sameDraw=(a,b)=>a.r===b.r&&a.d===b.d&&a.b===b.b&&a.n.join()===b.n.join();
+const valid=x=>x&&Number.isSafeInteger(x.r)&&x.r>0&&validDate(x.d)&&Array.isArray(x.n)&&x.n.length===5&&new Set(x.n).size===5&&x.n.every(v=>Number.isInteger(v)&&v>=1&&v<=31)&&Number.isInteger(x.b)&&x.b>=1&&x.b<=31&&!x.n.includes(x.b);
 const norm=(o,src)=>{if(!o)return null;const x={r:+o.r,d:String(o.d||''),n:(Array.isArray(o.n)?o.n:[]).map(Number).sort((a,b)=>a-b),b:+o.b,src:o.src==='manual'?'manual':src};return valid(x)?x:null};
-extra=extra.map(o=>norm(o,'local')).filter(Boolean).map(x=>({...x,src:'local'}));
+extra=(Array.isArray(extra)?extra:[]).map(o=>norm(o,'local')).filter(Boolean).map(x=>({...x,src:'local'}));
 let draws=[];
 const merge=()=>{const m=new Map();base.forEach(x=>m.set(x.r,x));extra.forEach(x=>{if(!m.has(x.r))m.set(x.r,x)});draws=[...m.values()].sort((a,b)=>a.r-b.r)};
-const saveExtra=()=>{try{localStorage.setItem('ml-extra',JSON.stringify(extra))}catch(e){}};
+function saveExtra(next,message){
+ try{localStorage.setItem('ml-extra',JSON.stringify(next))}
+ catch{
+  $(message).textContent='変更を保存できませんでした。ブラウザの保存設定と空き容量を確認し、もう一度お試しください。';
+  return false;
+ }
+ extra=next;
+ return true;
+}
 const STRATS=[
  {id:'mix',name:'総合予想',d:'バランス・ホット・コールド・引っ張りの4方式で各数字の重みをそれぞれ割合に直し、均等に平均して抽せん。'},
  {id:'bal',name:'バランス型',d:'よく出る数字を軸に、ご無沙汰の数字も少し混ぜる。さらに合計・奇偶・連番を過去の「よくある形」に寄せて絞り込む。'},
@@ -478,6 +494,7 @@ function renderTop(){
  $('win').value=String(st.win);$('cnt').value=String(st.lines);
 }
 function draw(){
+ if(dataState!=='ok'||!draws.length)return;
  const s=stats(draws,st.win),rng=Math.random;
  st.cur=tickets(s,st.strat,rng,st.pin,st.ban,st.lines,SR);
  $('go').disabled=false;
@@ -538,15 +555,20 @@ function renderSync(){
  $('sync1').textContent=a;$('sync2').textContent=' '+b;$('sdot').className='dot '+c;
 }
 const inBase=r=>base.some(y=>y.r===r);
-async function addDraws(list,src){
- let localN=0;
+function addDraws(list,message){
+ if(dataState!=='ok')return false;
+ const next=new Map(extra.map(x=>[x.r,x]));
+ const changed=new Set();
  for(const x of list){
-  if(inBase(x.r))continue;
-  extra=extra.filter(y=>y.r!==x.r).concat({...x,src:'local'});localN++;
+  if(inBase(x.r)||(next.has(x.r)&&sameDraw(next.get(x.r),x)))continue;
+  next.set(x.r,{...x,src:'local'});
+  changed.add(x.r);
  }
- if(localN)saveExtra();
+ if(!changed.size){$(message).textContent='登録済みのため変更はありません。';return false}
+ if(!saveExtra([...next.values()],message))return false;
  refreshAll();
- return localN?`${localN}回分を追加した（この端末だけに保存）。`:'公式データに入っている回だけだったので、追加するものはなかった。';
+ $(message).textContent=changed.size+'回分をこの端末に保存しました。';
+ return true;
 }
 function parsePaste(t){
  t=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
@@ -655,12 +677,19 @@ document.addEventListener('click',e=>{
   if(st.pin.has(v)){st.pin.delete(v);st.ban.add(v)}else if(st.ban.has(v))st.ban.delete(v);else if(st.pin.size<4)st.pin.add(v);else st.ban.add(v);
   save();renderGrid();draw();return}
  const d=e.target.closest('.del');if(d){const r=+d.dataset.r;
-  extra=extra.filter(x=>x.r!==r);saveExtra();refreshAll();return}
- const ok2=e.target.closest('#pvAdd');if(ok2){const list=pending.filter(x=>{const h=draws.find(y=>y.r===x.r);return!(h&&h.n.join()===x.n.join()&&h.b===x.b)});pending=[];$('pv').innerHTML='';$('paste').value='';if(!list.length){$('pmsg').textContent='全部登録済みだったので、追加するものはなかった。';return}addDraws(list).then(m=>{$('pmsg').textContent=m});}
+  if(saveExtra(extra.filter(x=>x.r!==r),'historyMsg')){
+   $('historyMsg').textContent='第'+r+'回を削除しました。';
+   refreshAll();
+  }
+  return;
+ }
+ if(e.target.closest('#pvAdd')&&addDraws(pending,'pmsg')){
+  pending=[];$('pv').replaceChildren();$('paste').value='';
+ }
 });
 $('go').addEventListener('click',()=>{draw();record()});
-$('win').addEventListener('change',e=>{st.win=+e.target.value;scheduleTest();save();renderGrid();renderAnalysis();draw()});
-$('cnt').addEventListener('change',e=>{st.lines=+e.target.value;scheduleTest();save();draw()});
+$('win').addEventListener('change',e=>{if(dataState!=='ok')return;st.win=+e.target.value;scheduleTest();save();renderGrid();renderAnalysis();draw()});
+$('cnt').addEventListener('change',e=>{if(dataState!=='ok')return;st.lines=+e.target.value;scheduleTest();save();draw()});
 $('vF').addEventListener('click',()=>{st.view='f';$('vF').setAttribute('aria-pressed','true');$('vG').setAttribute('aria-pressed','false');renderGrid()});
 $('vG').addEventListener('click',()=>{st.view='g';$('vG').setAttribute('aria-pressed','true');$('vF').setAttribute('aria-pressed','false');renderGrid()});
 $('clr').addEventListener('click',()=>{st.pin.clear();st.ban.clear();save();renderGrid();draw()});
@@ -671,15 +700,18 @@ $('add').addEventListener('submit',e=>{
  const x={r,d,n:n.slice().sort((p,q)=>p-q),b};
  if(!valid(x)){$('msg').textContent='回・抽せん日を入れて、本数字5個とボーナスは1〜31の全部ちがう数字にしてね。';return}
  if(inBase(x.r)){$('msg').textContent=`第${x.r}回はもう公式データに入ってるので、追加しなくて大丈夫。`;return}
- addDraws([x]).then(m=>{$('msg').textContent=m;document.querySelectorAll('.an').forEach(i=>i.value='');$('aB').value=''});
+ if(addDraws([x],'msg')){
+  document.querySelectorAll('.an').forEach(i=>i.value='');$('aB').value='';
+ }
 });
 let pending=[];
+$('paste').oninput=()=>{pending=[];$('pv').replaceChildren();$('pmsg').textContent=''};
 $('parse').addEventListener('click',()=>{
  pending=parsePaste($('paste').value);
- if(!pending.length){$('pv').innerHTML='';$('pmsg').textContent='読み取れなかった。「第○回」と数字6個（本数字5個＋ボーナス）が入ってるか確認してね。';return}
+ if(!pending.length){$('pv').innerHTML='';$('pmsg').textContent='読み取れませんでした。回号、実在する日付、本数字5個とボーナスを確認してください。';return}
  const have=new Map(draws.map(x=>[x.r,x]));
  $('pmsg').textContent=`${pending.length}回分を読み取った。合ってたら追加してね。`;
- $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r),same=h&&h.n.join()===x.n.join()&&h.b===x.b;return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${x.n.map(v=>ball(v)).join('')}${ball(x.b,1)} ${h?(same?'<span class="src">登録済み・同じ</span>':inBase(x.r)?'<span class="src">公式データあり→追加しない</span>':'<span class="src" style="background:var(--yel);color:#1d1014">登録済みと違う→上書き</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
+ $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r),same=h&&sameDraw(h,x);return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${x.n.map(v=>ball(v)).join('')}${ball(x.b,1)} ${h?(same?'<span class="src">登録済み・同じ</span>':inBase(x.r)?'<span class="src">公式データあり→追加しない</span>':'<span class="src" style="background:var(--yel);color:#1d1014">登録済みと違う→上書き</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
 });
 
 function refreshAll(){if(dataState!=='ok')return;merge();SR=sumRange(draws);scheduleTest();renderTop();renderGrid();renderOE();renderHist();renderAnalysis();renderJournal();renderTools();draw()}
@@ -696,8 +728,7 @@ $('impBtn').addEventListener('click',()=>{
  let list=null;try{const j=JSON.parse(t);if(Array.isArray(j))list=j.map(o=>norm(o,'local')).filter(Boolean)}catch(err){}
  if(!list)list=parsePaste(t);
  if(!list.length){$('imsg').textContent='読み取れなかった。書き出したデータをそのまま貼ってね。';return}
- const skip=list.filter(x=>inBase(x.r)).length;
- addDraws(list).then(()=>{$('imp').value='';$('imsg').textContent=`${list.length-skip}回分を読み込んだ。`+(skip?`（${skip}回分は公式データに入っているので使わない）`:'')});
+ if(addDraws(list,'imsg'))$('imp').value='';
 });
 
 // 未確定の購入は収支と回収率から除外する。0円は確定した外れ。
@@ -788,6 +819,7 @@ function renderTools(){
  try{
   $('favorites').replaceChildren(...readRows(favKey).map(x=>toolRow(favKey,x,
    '固定 '+x.pin.join('・')+(x.ban.length?' ／ 除外 '+x.ban.join('・'):''),'呼び出す',()=>{
+    if(dataState!=='ok'){$('favMsg').textContent='抽せん結果を読み込んでから呼び出してください。';return}
     st.pin=new Set(x.pin);st.ban=new Set(x.ban);
     save();renderGrid();draw();
     $('favMsg').textContent='条件を反映しました。';
@@ -850,6 +882,7 @@ function analyze(hist,v){
  return {rounds,gaps,pairs};
 }
 function renderAnalysis(){
+ if(!draws.length)return;
  const hist=st.win?draws.slice(-st.win):draws,v=+$('focusNum').value;
  const {rounds,gaps,pairs}=analyze(hist,v);
  $('tripleNote').textContent=`予想画面の集計期間（直近${hist.length}回）で本数字に同時出現した上位10組です。同数は数字の小さい順です。ボーナス数字は含みません。`;
@@ -871,7 +904,7 @@ function validateJournal(entries){
  return entries;
 }
 function record(){
- if(!st.cur.length)return;
+ if(dataState!=='ok'||!draws.length||!st.cur.length)return;
  try{
   const entries=readJournal(),r=draws.at(-1).r+1;
   if(entries.some(x=>x.r===r&&x.id===st.strat&&JSON.stringify(x.lines)===JSON.stringify(st.cur))){
@@ -1044,26 +1077,38 @@ $('restore').onclick=()=>{
 };
 
 // ---- 起動 ----
+function enableDraws(ready){
+ for(const id of ['win','cnt','go','record','copy','vF','vG','clr','saveFav','focusNum','depth','run','impBtn','parse']){
+  $(id).disabled=!ready;
+ }
+ for(const el of $('add').elements)el.disabled=!ready;
+}
 function bootMsg(t,retry){$('lines').innerHTML=`<p class="boot">${t}</p>`+(retry?'<button class="ghost" id="reload" type="button">もう一度読み込む</button>':'');$('sync1').textContent=t;$('sync2').textContent='';if(retry)$('reload').addEventListener('click',boot)}
 async function getJSON(url){
  try{const r=await fetch(url,{cache:'no-cache'});if(!r.ok)throw new Error(r.status);return{j:await r.json(),cached:r.headers.get('x-sw-cache')==='1'}}
  catch(err){if('caches' in window){const c=await caches.match(url,{ignoreSearch:true});if(c)return{j:await c.json(),cached:true}}throw err}
 }
 async function boot(){
- dataState='loading';bootMsg('当せん番号データを読み込み中…');
+ if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+ dataState='loading';
+ enableDraws(false);
+ renderTools();
+ renderJournal();
+ bootMsg('当せん番号データを読み込み中…');
  try{
   const D=await getJSON('data/draws.json');
   const list=(Array.isArray(D.j)?D.j:[]).map(o=>norm(o,'json')).filter(Boolean).map(x=>{const y={r:x.r,d:x.d,n:x.n,b:x.b};if(x.r>BASE_LAST)y.src='auto';return y});
-  if(!list.length)throw new Error('empty');
+  if(!list.length||list.length!==D.j.length)throw new Error('invalid draws');
   base=list.sort((a,b)=>a.r-b.r);fromCache=D.cached;
   try{meta=(await getJSON('data/meta.json')).j}catch(err){meta=null}
  }catch(err){dataState='error';bootMsg('当せん番号データを読み込めなかった。電波のいいところで、もう一度読み込んでみて。',true);return}
  // JSON に入った回は JSON 側を正とする：同じ回の手動データは消す
- const n0=extra.length;extra=extra.filter(x=>!inBase(x.r));if(extra.length!==n0)saveExtra();
+ const remaining=extra.filter(x=>!inBase(x.r));
+ if(remaining.length!==extra.length)saveExtra(remaining,'historyMsg');
+ enableDraws(true);
  dataState='ok';refreshAll();
 }
 boot();
-if('serviceWorker' in navigator&&location.protocol!=='file:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>
 </body>

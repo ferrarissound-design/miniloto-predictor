@@ -52,6 +52,13 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   deploy:
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     needs: update
     # push のときは update がスキップされるので単独で動く。update が失敗したらデプロイしない。
     if: ${{ !cancelled() && (needs.update.result == 'success' || needs.update.result == 'skipped') }}
@@ -75,7 +82,25 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: _site
+
+      # アップロード直後は一覧に反映されていないことがある。
+      - name: 今回の公開ファイルが取得可能になるまで待つ
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$PAGES_ARTIFACT"
+          for delay in 1 2 4 8 16 30; do
+            sleep "$delay"
+            if count=$(gh api "$endpoint" --jq '.artifacts | length') && [ "$count" = 1 ]; then
+              exit 0
+            fi
+          done
+          echo "::error::公開ファイル $PAGES_ARTIFACT を確認できませんでした"
+          exit 1
 
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
