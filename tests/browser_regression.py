@@ -115,6 +115,32 @@ class BrowserTest(unittest.TestCase):
         expect(p.locator('#favorites .tools')).to_have_count(1)
         self.assertEqual(stored(), original)
 
+    def test_personal_history(self):
+        p = self.page
+        p.set_viewport_size({'width': 320, 'height': 800})
+        self.start()
+        draw = json.loads((ROOT / 'data/draws.json').read_text())[-1]
+        entries = [
+            dict(r=draw['r'], id='hot', time=10, lines=[draw['n']]),
+            dict(r=draw['r'], id='mix', time=20, lines=[draw['n']]),
+            dict(r=ROUND, id='mix', time=30, lines=[[1, 2, 3, 4, 5]]),
+        ]
+        p.evaluate("x => localStorage.setItem('ml-predictions-v1',JSON.stringify(x))", entries)
+        p.reload()
+        p.click('[data-tab=history]')
+        expect(p.locator('#scoreHeadline')).to_contain_text('100.0%')
+        expect(p.locator('#prizes b').first).to_have_text('1口')
+        expect(p.locator('#scoreDetail')).to_contain_text('結果待ちは1回分')
+        p.select_option('#historyMethod', 'mix')
+        expect(p.locator('#journal article')).to_have_count(2)
+        p.once('dialog', lambda d: d.accept())
+        p.locator('#journal button').first.click()
+        expect(p.locator('#prizes')).to_be_hidden()
+        expect(p.locator('#journal article')).to_have_count(1)
+        p.select_option('#historyMethod', 'hot')
+        expect(p.locator('#prizes b').first).to_have_text('1口')
+        self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+
     def test_first_offline_start(self):
         self.start()
         p = self.page

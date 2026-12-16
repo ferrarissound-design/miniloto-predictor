@@ -136,6 +136,13 @@ html{scroll-padding-top:64px}
 </section>
 
 <style>
+#score{max-width:800px;margin:0 0 24px}
+#score .controls{font-size:15px}
+#scoreHeadline{font-size:18px;font-weight:700;margin:0 0 10px}
+#prizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#prizes div{border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:center;padding:10px 0;color:var(--mut);font-size:14px}
+#prizes b{display:block;color:var(--ink);font-size:20px;overflow-wrap:anywhere}
+#prizes .won{border-color:var(--teal);box-shadow:inset 0 -4px var(--teal)}
 #journal{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
 #journal article{padding:16px;background:var(--card);border-radius:16px;border:1px solid var(--line)}
 #journal .note{margin:0 0 8px}
@@ -174,6 +181,17 @@ html{scroll-padding-top:64px}
  <div class="wrap">
   <h2>予想履歴と当せん判定</h2>
   <p class="lede">「抽せんして保存」でこの端末に記録。設定変更だけでは保存されません。結果を読み込むと本数字の一致を黄色で示し、各口の等級を自動判定します。換金前に公式結果を確認してください。</p>
+  <div id="score" hidden>
+   <div class="controls small"><label for="historyMethod">予想方式で絞り込む</label>
+    <select id="historyMethod"><option value="">すべての方式</option></select>
+   </div>
+   <div aria-live="polite">
+    <p id="scoreHeadline"></p>
+    <div id="prizes"></div>
+    <p id="scoreDetail" class="note"></p>
+   </div>
+   <p class="note">保存した予想が対象です。同じ回の同じ組み合わせは1口と数えます。手動で追加した結果や抽せん後の保存分も含みます。</p>
+  </div>
   <div id="journal"></div>
   <button id="more" hidden>過去の予想をもっと見る</button>
  </div>
@@ -862,12 +880,36 @@ $('saveFav').onclick=()=>{
 window.addEventListener('storage',e=>{if([ledgerKey,favKey].includes(e.key))renderTools()});
 
 const journalKey='ml-predictions-v1';
+function matchLine(line,result){
+ const hits=line.filter(v=>result.n.includes(v)).length;
+ const prize=hits===5?1:hits===4?(line.includes(result.b)?2:3):hits===3?4:0;
+ return {hits,prize};
+}
 function grade(line,result){
  if(!result)return '結果待ち';
- const hits=line.filter(v=>result.n.includes(v)).length;
- if(hits===5)return '1等';
- if(hits===4)return line.includes(result.b)?'2等（ボーナス）':'3等';
- return hits===3?'4等':hits+'個一致';
+ const {hits,prize}=matchLine(line,result);
+ if(prize===2)return '2等（ボーナス）';
+ return prize?prize+'等':hits+'個一致';
+}
+function historyStats(entries,results){
+ const rounds=new Set(),wins=new Set(),waiting=new Set(),tickets=new Set();
+ const counts=[0,0,0,0];
+ for(const entry of entries){
+  const result=results.get(entry.r);
+  if(!result){waiting.add(entry.r);continue}
+  rounds.add(entry.r);
+  for(const line of entry.lines){
+   const key=entry.r+'/'+[...line].sort((a,b)=>a-b).join();
+   if(tickets.has(key))continue;
+   tickets.add(key);
+   const {prize}=matchLine(line,result);
+   if(prize){
+    wins.add(entry.r);
+    counts[prize-1]++;
+   }
+  }
+ }
+ return {rounds:rounds.size,wins:wins.size,waiting:waiting.size,tickets:tickets.size,counts};
 }
 function analyze(hist,v){
  const rounds=[],counts=Array(32).fill(0);
@@ -918,13 +960,34 @@ function record(){
  }catch{$('saved').textContent='保存できませんでした。ブラウザの保存設定と空き容量を確認してください。'}
 }
 let visibleEntries=5;
+for(const s of STRATS)$('historyMethod').add(new Option(s.name,s.id));
+$('historyMethod').onchange=()=>{visibleEntries=5;renderJournal()};
+function renderScore(entries,results){
+ const {rounds,wins,waiting,tickets,counts}=historyStats(entries,results);
+ $('scoreHeadline').textContent=rounds?
+  `4等以上が出た回　${wins} / ${rounds}回（${(wins*100/rounds).toFixed(1)}%）`:
+  !entries.length?'この方式の予想はありません。':dataState==='ok'?'まだ判定済みの予想はありません。':'抽せん結果を取得すると成績を表示します。';
+ $('prizes').hidden=!rounds;
+ $('prizes').innerHTML=counts.map((count,i)=>`<div class="${count?'won':''}">${i+1}等<b>${count}口</b></div>`).join('');
+ $('scoreDetail').textContent=entries.length&&dataState==='ok'?
+  `判定済み ${tickets}口のうち4等以上は${sum(counts)}口。結果待ちは${waiting}回分です。`:'';
+}
 function renderJournal(){
  const box=$('journal');
  $('more').hidden=true;
+ $('score').hidden=true;
  let entries;
  try{entries=readJournal()}catch{box.textContent='この端末の履歴を読み込めませんでした。';return}
- if(!entries.length){box.textContent='まだ保存した予想はありません。';return}
+ if(!entries.length){
+  $('historyMethod').value='';
+  box.textContent='まだ保存した予想はありません。';
+  return;
+ }
+ const method=$('historyMethod').value;
+ if(method)entries=entries.filter(x=>x.id===method);
  const results=new Map(draws.map(x=>[x.r,x]));
+ $('score').hidden=false;
+ renderScore(entries,results);
  box.replaceChildren();
  for(const entry of entries.slice(0,visibleEntries)){
   const result=results.get(entry.r),card=document.createElement('article');
@@ -1069,6 +1132,7 @@ $('restore').onclick=()=>{
  try{replaceData(localStorage,backupKeys,preview.previous,preview.values)}
  catch{resetPreview('復元できませんでした。空き容量と現在の記録を確認し、ファイルを選び直してください。');return}
  visibleEntries=5;
+ $('historyMethod').value='';
  $('purchase').reset();
  for(const id of ['saved','favMsg','ledgerMsg'])$(id).textContent='';
  renderJournal();
