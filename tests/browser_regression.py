@@ -1,6 +1,7 @@
 """Run with python tests/browser_regression.py (Playwright and Chromium)."""
 import json
 import shutil
+import tempfile
 import threading
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -59,6 +60,60 @@ class BrowserTest(unittest.TestCase):
         self.page.click('[data-tab=data]')
         self.page.fill('#paste', f'第{ROUND}回 {date} 01 02 03 04 05 06')
         self.page.click('#parse')
+
+    def test_rankings_on_small_screen(self):
+        p = self.page
+        p.set_viewport_size({'width': 320, 'height': 800})
+        self.start()
+        p.click('[data-tab=stats]')
+        expect(p.locator('#ranking tbody tr')).to_have_count(6, timeout=15000)
+        expect(p.locator('#triples li')).to_have_count(10)
+        for column, depth in enumerate([100, 500, 1000]):
+            p.click(f'[data-period="{depth}"]')
+            expect(p.locator('#verdict')).to_contain_text(f'過去{depth}回')
+            rates = p.locator('#ranking tbody tr').evaluate_all(
+                '(rows, i) => rows.map(row => parseFloat(row.cells[i+1].textContent))',
+                column)
+            self.assertEqual(rates, sorted(rates, reverse=True))
+        self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+
+    def test_backup_round_trip(self):
+        self.start()
+        p = self.page
+        p.click('#go')
+        p.click('[data-v="5"]')
+        p.click('#saveFav')
+        p.click('[data-tab=money]')
+        p.fill('#spent', '600')
+        p.fill('#paid', '900')
+        p.click('#purchase button')
+        expect(p.locator('#totals')).to_contain_text('150.0%')
+        p.click('[data-tab=data]')
+        keys = ['ml-predictions-v1', 'ml-ledger-v1', 'ml-favorites-v1']
+
+        def stored():
+            return p.evaluate('keys => keys.map(k => JSON.parse(localStorage.getItem(k)))', keys)
+
+        original = stored()
+        self.assertEqual([len(rows) for rows in original], [1, 1, 1])
+        with tempfile.TemporaryDirectory() as directory:
+            backup = Path(directory) / 'backup.json'
+            with p.expect_download() as download:
+                p.click('#download')
+            download.value.save_as(backup)
+            p.evaluate('keys => keys.forEach(k => localStorage.removeItem(k))', keys)
+            p.reload()
+            p.click('[data-tab=data]')
+            p.set_input_files('#upload', backup)
+            p.click('#cancelRestore')
+            self.assertEqual(stored(), [None, None, None])
+            p.set_input_files('#upload', backup)
+            p.once('dialog', lambda dialog: dialog.accept())
+            p.click('#restore')
+            expect(p.locator('#backupStatus')).to_contain_text('復元しました')
+        p.reload()
+        expect(p.locator('#favorites .tools')).to_have_count(1)
+        self.assertEqual(stored(), original)
 
     def test_first_offline_start(self):
         self.start()
