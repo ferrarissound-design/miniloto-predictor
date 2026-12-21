@@ -83,6 +83,8 @@ class BrowserTest(unittest.TestCase):
         p.click('#go')
         p.click('[data-v="5"]')
         p.click('#saveFav')
+        p.click('[data-tab=history]')
+        p.locator('.ticket input').first.check()
         p.click('[data-tab=money]')
         p.fill('#spent', '600')
         p.fill('#paid', '900')
@@ -114,6 +116,40 @@ class BrowserTest(unittest.TestCase):
         p.reload()
         expect(p.locator('#favorites .tools')).to_have_count(1)
         self.assertEqual(stored(), original)
+
+    def test_purchased_lines(self):
+        self.start()
+        p = self.page
+        p.set_viewport_size({'width': 320, 'height': 840})
+        draw = json.loads((ROOT / 'data/draws.json').read_text())[-1]
+        loss = [v for v in range(1, 32) if v not in draw['n']][:5]
+        entry = dict(r=draw['r'], id='mix', time=100, lines=[draw['n'], loss])
+        p.evaluate("x => localStorage.setItem('ml-predictions-v1',JSON.stringify([x]))", entry)
+        p.reload()
+        p.click('[data-tab=history]')
+        marks = p.locator('.ticket input')
+        expect(marks).to_have_count(2)
+        expect(marks.first).not_to_be_checked()
+        marks.last.check()
+        p.reload()
+        p.click('[data-tab=history]')
+        expect(marks.last).to_be_checked()
+        p.check('#boughtOnly')
+        expect(marks).to_have_count(1)
+        expect(p.locator('#scoreHeadline')).to_contain_text('0 / 1回')
+        expect(p.locator('#journal button')).to_have_count(0)
+        p.uncheck('#boughtOnly')
+        marks.first.check()
+        p.check('#boughtOnly')
+        expect(p.locator('#scoreHeadline')).to_contain_text('1 / 1回')
+        expect(p.locator('#scoreDetail')).to_contain_text('判定済み 2口')
+        marks.last.click()
+        expect(marks).to_have_count(1)
+        marks.first.click()
+        expect(marks).to_have_count(0)
+        self.assertIsNone(p.evaluate("localStorage.getItem('ml-ledger-v1')"))
+        p.uncheck('#boughtOnly')
+        expect(marks).to_have_count(2)
 
     def test_personal_history(self):
         p = self.page
