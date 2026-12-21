@@ -70,8 +70,8 @@ test('検証は対象回より前の履歴だけを使い、同じ条件なら�
   assert.equal(result.n,100);
 });
 
-const {grade,analyze}=new Function(section('function grade(', 'function renderAnalysis()')+
-  'return {grade,analyze}')();
+const {grade,analyze,historyStats}=new Function(section('function matchLine(', 'function renderAnalysis()')+
+  'return {grade,analyze,historyStats}')();
 test('結果待ち、全等級、ボーナスを除いた一致数を判定',()=>{
   const result={n:[1,2,3,4,5],b:6};
   assert.equal(grade([1,2,3,4,5],undefined),'結果待ち');
@@ -205,4 +205,20 @@ test('手動結果の日付のみを変更したときも差分を検出する',
   const x={r:1417,d:'20261215',n:[1,2,3,4,5],b:6};
   assert.ok(sameDraw(x,{...x}));
   assert.equal(sameDraw(x,{...x,d:'20261208'}),false);
+});
+
+test('履歴は同じ回の重複口と複数当せんを区別し、結果待ちを分母から除外する',()=>{
+  const results=new Map([[1,{n:[1,2,3,4,5],b:6}],[2,{n:[7,8,9,10,11],b:12}]]);
+  const entries=[
+    {r:1,lines:[[1,2,3,4,5],[1,2,3,4,6]]},
+    {r:1,lines:[[5,4,3,2,1],[1,2,3,4,7],[1,2,3,7,8]]},
+    {r:2,lines:[[1,2,3,4,5]]},
+    {r:3,lines:[[1,2,3,4,5]]},
+    {r:3,lines:[[2,3,4,5,6]]}
+  ];
+  assert.deepEqual(historyStats(entries,results),
+    {rounds:2,wins:1,waiting:1,tickets:5,counts:[1,1,1,1]});
+  results.delete(1);
+  assert.deepEqual(historyStats(entries,results),
+    {rounds:1,wins:0,waiting:2,tickets:1,counts:[0,0,0,0]});
 });
