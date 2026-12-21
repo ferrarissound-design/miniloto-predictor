@@ -138,6 +138,13 @@ html{scroll-padding-top:64px}
 <style>
 #score{max-width:800px;margin:0 0 24px}
 #score .controls{font-size:15px}
+.buyCheck{display:inline-flex;align-items:center;gap:6px;min-height:44px;cursor:pointer;font-size:14px}
+.buyCheck input{margin:0;width:20px;height:20px;min-height:0;accent-color:var(--teal)}
+.ticket .buyCheck{margin-left:auto}
+.ticket:has(input:checked){background:color-mix(in srgb,var(--teal) 8%,transparent)}
+.ticket:has(.buyCheck){flex-wrap:wrap;padding:8px 0}
+.ticket .buyCheck:has(:checked){color:var(--teal);font-weight:700}
+@media(max-width:520px){.ticket .buyCheck{flex-basis:100%;justify-content:end}}
 #scoreHeadline{font-size:18px;font-weight:700;margin:0 0 10px}
 #prizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #prizes div{border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:center;padding:10px 0;color:var(--mut);font-size:14px}
@@ -184,14 +191,16 @@ html{scroll-padding-top:64px}
   <div id="score" hidden>
    <div class="controls small"><label for="historyMethod">予想方式で絞り込む</label>
     <select id="historyMethod"><option value="">すべての方式</option></select>
+    <label class="buyCheck"><input id="boughtOnly" type="checkbox">購入済みのみ</label>
    </div>
    <div aria-live="polite">
     <p id="scoreHeadline"></p>
     <div id="prizes"></div>
     <p id="scoreDetail" class="note"></p>
    </div>
-   <p class="note">保存した予想が対象です。同じ回の同じ組み合わせは1口と数えます。手動で追加した結果や抽せん後の保存分も含みます。</p>
+   <p class="note">各口の「購入済み」にチェックすると購入分だけに絞れます。収支の金額は別途入力してください。同じ回の同じ組み合わせは1口と数えます。手動で追加した結果や抽せん後の保存分も含みます。</p>
   </div>
+  <p id="markMsg" role="status"></p>
   <div id="journal"></div>
   <button id="more" hidden>過去の予想をもっと見る</button>
  </div>
@@ -941,6 +950,7 @@ function readJournal(){
 function validateJournal(entries){
  if(!Array.isArray(entries)||!entries.every(x=>x&&Number.isSafeInteger(x.r)&&x.r>0&&
   STRATS.some(s=>s.id===x.id)&&Number.isFinite(x.time)&&Array.isArray(x.lines)&&
+  (x.bought===undefined||(Array.isArray(x.bought)&&x.bought.length===x.lines.length&&x.bought.every(v=>typeof v==='boolean')))&&
   x.lines.length>0&&x.lines.length<=5&&x.lines.every(p=>Array.isArray(p)&&p.length===5&&
    new Set(p).size===5&&p.every(v=>Number.isInteger(v)&&v>=1&&v<=31))))throw Error('invalid journal');
  return entries;
@@ -961,12 +971,28 @@ function record(){
 }
 let visibleEntries=5;
 for(const s of STRATS)$('historyMethod').add(new Option(s.name,s.id));
-$('historyMethod').onchange=()=>{visibleEntries=5;renderJournal()};
+$('historyMethod').onchange=$('boughtOnly').onchange=()=>{visibleEntries=5;renderJournal()};
+function markPurchase(entry,index,input){
+ try{
+  const rows=readJournal();
+  const row=rows.find(x=>JSON.stringify(x)===JSON.stringify(entry));
+  if(!row){renderJournal();$('markMsg').textContent='履歴が変更されました。もう一度お試しください。';return}
+  row.bought??=row.lines.map(()=>false);
+  row.bought[index]=input.checked;
+  localStorage.setItem(journalKey,JSON.stringify(rows));
+  entry.bought=row.bought;
+  if($('boughtOnly').checked)renderJournal();
+  $('markMsg').textContent='';
+ }catch{
+  input.checked=!input.checked;
+  $('markMsg').textContent='購入状態を保存できませんでした。ブラウザの保存設定と空き容量を確認してください。';
+ }
+}
 function renderScore(entries,results){
  const {rounds,wins,waiting,tickets,counts}=historyStats(entries,results);
  $('scoreHeadline').textContent=rounds?
   `4等以上が出た回　${wins} / ${rounds}回（${(wins*100/rounds).toFixed(1)}%）`:
-  !entries.length?'この方式の予想はありません。':dataState==='ok'?'まだ判定済みの予想はありません。':'抽せん結果を取得すると成績を表示します。';
+  !entries.length?'この条件に合う予想はありません。':dataState==='ok'?'まだ判定済みの予想はありません。':'抽せん結果を取得すると成績を表示します。';
  $('prizes').hidden=!rounds;
  $('prizes').innerHTML=counts.map((count,i)=>`<div class="${count?'won':''}">${i+1}等<b>${count}口</b></div>`).join('');
  $('scoreDetail').textContent=entries.length&&dataState==='ok'?
@@ -980,14 +1006,18 @@ function renderJournal(){
  try{entries=readJournal()}catch{box.textContent='この端末の履歴を読み込めませんでした。';return}
  if(!entries.length){
   $('historyMethod').value='';
+  $('boughtOnly').checked=false;
   box.textContent='まだ保存した予想はありません。';
   return;
  }
+ const purchased=$('boughtOnly').checked;
  const method=$('historyMethod').value;
+ if(purchased)entries=entries.filter(e=>e.bought?.some(Boolean));
  if(method)entries=entries.filter(x=>x.id===method);
  const results=new Map(draws.map(x=>[x.r,x]));
  $('score').hidden=false;
- renderScore(entries,results);
+ const scored=purchased?entries.map(e=>({...e,lines:e.lines.filter((_,i)=>e.bought[i])})):entries;
+ renderScore(scored,results);
  box.replaceChildren();
  for(const entry of entries.slice(0,visibleEntries)){
   const result=results.get(entry.r),card=document.createElement('article');
@@ -997,11 +1027,20 @@ function renderJournal(){
   stamp.className='note';
   stamp.textContent=new Date(entry.time).toLocaleString('ja-JP')+' 保存'+(result?.src==='local'?' ／ 手動データで判定':'');
   card.append(title,stamp);
-  for(const line of entry.lines){
+  for(const [index,line] of entry.lines.entries()){
+   if(purchased&&!entry.bought[index])continue;
    const row=document.createElement('div');
    row.className='ticket';
    row.innerHTML=line.map(v=>`<span class="${result?.n.includes(v)?'matched':''}">${v}</span>`).join('')+
     `<b>${grade(line,result)}</b>`;
+   const label=document.createElement('label'),input=document.createElement('input');
+   label.className='buyCheck';
+   input.type='checkbox';
+   input.checked=entry.bought?.[index]??false;
+   input.setAttribute('aria-label',`第${entry.r}回 ${line.join('・')} 購入済み`);
+   input.onchange=()=>markPurchase(entry,index,input);
+   label.append(input,'購入済み');
+   row.append(label);
    card.append(row);
   }
   const remove=document.createElement('button');
@@ -1015,7 +1054,7 @@ function renderJournal(){
     renderJournal();
    }catch{remove.textContent='削除できませんでした'}
   };
-  card.append(remove);
+  if(!purchased)card.append(remove);
   box.append(card);
  }
  $('more').hidden=entries.length<=visibleEntries;
@@ -1070,7 +1109,7 @@ function validateBackup(data){
  if(!Array.isArray(ledger)||!ledger.every(x=>validRecord(ledgerKey,x))||
     new Set(ledger.map(x=>x.r)).size!==ledger.length||
     !Array.isArray(favorites)||!favorites.every(x=>validRecord(favKey,x)))throw Error('invalid backup');
- return [journal.map(({r,time,id,lines})=>({r,time,id,lines})),
+ return [journal.map(({r,time,id,lines,bought})=>({r,time,id,lines,...(bought?{bought}:{})})),
   ledger.map(({r,cost,paid})=>({r,cost,paid})),favorites.map(({pin,ban})=>({pin,ban}))];
 }
 function replaceData(storage,keys,previous,values){
@@ -1133,6 +1172,8 @@ $('restore').onclick=()=>{
  catch{resetPreview('復元できませんでした。空き容量と現在の記録を確認し、ファイルを選び直してください。');return}
  visibleEntries=5;
  $('historyMethod').value='';
+ $('boughtOnly').checked=false;
+ $('markMsg').textContent='';
  $('purchase').reset();
  for(const id of ['saved','favMsg','ledgerMsg'])$(id).textContent='';
  renderJournal();
